@@ -6,7 +6,7 @@
 
 - name: Install restic
   ansible.builtin.include_tasks: install_restic.yml
-  when: not restic_binary.stat.exists or restic_force_install
+  when: not restic_binary.stat.exists or (restic_force_install | bool)
 
 - name: Check if rclone is installed
   ansible.builtin.stat:
@@ -15,11 +15,11 @@
 
 - name: Install rclone
   ansible.builtin.include_tasks: install_rclone.yml
-  when: not rclone_binary.stat.exists and rclone_install
+  when: not rclone_binary.stat.exists and (rclone_install | bool)
 
 - name: Configure rclone repo
   ansible.builtin.include_tasks: configure_rclone.yml
-  when: rclone_install and rclone_configure
+  when: (rclone_install | bool) and (rclone_configure | bool)
 
 - name: Configure restic backup
   ansible.builtin.include_tasks: configure_restic.yml
@@ -29,4 +29,4 @@
 
 - name: Install restic systemd clean service
   ansible.builtin.include_tasks: install_restic_clean_service.yml
-  when: restic_clean_service
+  when: restic_clean_service | bool
