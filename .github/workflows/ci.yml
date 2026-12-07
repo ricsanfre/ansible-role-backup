@@ -69,7 +69,7 @@ jobs:
         scenario:
           - default
           - gdrive
-          - minio
+          - rustfs
         distro:
           - os: ubuntu
             release: 22.04

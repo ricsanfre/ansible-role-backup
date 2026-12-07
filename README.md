@@ -401,7 +401,7 @@ uv run yamllint .
 # Molecule (Docker must be available and running)
 uv run molecule test -s default
 uv run molecule test -s gdrive
-uv run molecule test -s minio
+uv run molecule test -s rustfs
 ```
 
 You can also use `Makefile` shortcuts:
@@ -409,7 +409,7 @@ You can also use `Makefile` shortcuts:
 ```shell
 make sync
 make lint
-make molecule SCENARIO=minio
+make molecule SCENARIO=rustfs
 ```
 
 Optionally activate the environment:
