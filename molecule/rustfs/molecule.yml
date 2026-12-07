@@ -7,7 +7,7 @@ lint: |
 driver:
   name: docker
 platforms:
-  - name: minio
+  - name: rustfs
     image: "ricsanfre/docker-${MOLECULE_DISTRO:-ubuntu}-ansible:${MOLECULE_RELEASE:-latest}"
     command: ${MOLECULE_DOCKER_COMMAND:-""}
     volumes:

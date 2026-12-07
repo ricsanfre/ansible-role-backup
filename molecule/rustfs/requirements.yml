@@ -1,0 +1,4 @@
+---
+roles:
+  - name: ricsanfre.rustfs
+    version: v1.0.0

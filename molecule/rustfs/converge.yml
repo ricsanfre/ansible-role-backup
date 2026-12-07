@@ -1,10 +1,10 @@
 ---
-- name: Converge | Create Minio server
-  hosts: minio
+- name: Converge | Create RustFS server
+  hosts: rustfs
   become: true
   gather_facts: true
   vars:
-    server_hostname: minio.picluster.ricsanfre.com
+    server_hostname: rustfs.picluster.ricsanfre.com
     ssl_key_size: 4096
     ssl_certificate_provider: selfsigned
     key_type: RSA
@@ -19,7 +19,7 @@
         apply:
           delegate_to: localhost
           become: false
-    - name: Generate customCA-signed SSL certificates for minio
+    - name: Generate customCA-signed SSL certificates for rustfs
       include_tasks: tasks/generate_ca_signed_cert.yml
       args:
         apply:
@@ -27,24 +27,21 @@
           become: false
     - name: Load tls key and cert
       set_fact:
-        minio_key: "{{ lookup('file','certificates/' + server_hostname + '.key') }}"
-        minio_cert: "{{ lookup('file','certificates/' + server_hostname + '.pem') }}"
+        rustfs_tls_key: "{{ lookup('file','certificates/' + server_hostname + '.key') }}"
+        rustfs_tls_cert: "{{ lookup('file','certificates/' + server_hostname + '.pem') }}"
 
   roles:
-    - role: ricsanfre.minio
-      minio_root_user: "miniadmin"
-      minio_root_password: "supers1cret0"
-      minio_enable_tls: true
-      minio_validate_certificate: false
-      minio_buckets:
+    - role: ricsanfre.rustfs
+      rustfs_root_user: "restic"
+      rustfs_root_password: "supers1cret0"
+      rustfs_server_port: "9091"
+      rustfs_console_port: "9092"
+      rustfs_enable_tls: true
+      rustfs_validate_certificate: false
+      rustfs_server_version: "1.0.7"
+      rustfs_cli_version: "v0.1.38"
+      rustfs_buckets:
         - name: restic
-          policy: read-write
-      minio_users:
-        - name: restic
-          password: supers1cret0
-          buckets_acl:
-            - name: restic
-              policy: read-write
 
 - name: Converge | Configure backup
   hosts: server
