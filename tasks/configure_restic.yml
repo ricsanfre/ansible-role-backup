@@ -20,12 +20,12 @@
     group: "{{ restic_group }}"
     mode: '0644'
   become: true
-  when: restic_use_ca_cert
+  when: restic_use_ca_cert | bool
 
 - name: Set restic commands flags
   ansible.builtin.set_fact:
     restic_flags: "{{ restic_flags + ' --cacert ' + restic_ca_dir + '/CA.pem' }}"
-  when: restic_use_ca_cert
+  when: restic_use_ca_cert | bool
 
 - name: Copy restic configuration
   ansible.builtin.template:
