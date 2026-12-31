@@ -1,27 +1,46 @@
 #!/bin/bash
 
+set -uo pipefail
+
 #Define a timestamp function
 timestamp() {
 date "+%b %d %Y %T %Z"
 }
 
-RESTIC_WRAPPER={{ restic_etc_dir }}/restic-wrapper.sh
-LOG={{ restic_log }}
+RESTIC_WRAPPER="{{ restic_etc_dir }}/restic-wrapper.sh"
+LOG="{{ restic_log }}"
+
+log() {
+  printf '%s\n' "$*" | tee -a "$LOG"
+}
+
+run_logged() {
+  "$@" 2>&1 | tee -a "$LOG"
+  return "${PIPESTATUS[0]}"
+}
 
 # Add timestamp
-echo "$(timestamp): restic-repo-init started" | tee -a $LOG
-echo "-------------------------------------------------------------------------------" | tee -a $LOG
+log "$(timestamp): restic-repo-init started"
+log "-------------------------------------------------------------------------------"
 
-check=`$RESTIC_WRAPPER cat config 2>/dev/null`
+run_logged "$RESTIC_WRAPPER" cat config >/dev/null
+check_rc=$?
 
-if [ -z "$check" ]; then
-  echo "Repo $RESTIC_REPOSITORY is not initilized. Initializing it...." | tee -a $LOG
-  $RESTIC_WRAPPER init 2>&1 | tee -a $LOG
+if [ "$check_rc" -ne 0 ]; then
+  log "Restic repository is not initialized. Initializing it..."
+  run_logged "$RESTIC_WRAPPER" init
+  init_rc=$?
+  if [ "$init_rc" -ne 0 ]; then
+    log "$(timestamp): restic-repo-init failed with exit code ${init_rc}"
+    exit "$init_rc"
+  fi
 else
-  echo "Repo $RESTIC_REPOSITORY already initialized"  | tee -a $LOG
+  log "Restic repository already initialized"
 fi
 
 # Add timestamp
-echo "-------------------------------------------------------------------------------" | tee -a $LOG
-echo "$(timestamp): restic-repo-init finished" | tee -a $LOG
-printf "\n" | tee -a $LOG
+log "-------------------------------------------------------------------------------"
+log "$(timestamp): restic-repo-init finished"
+printf "\n" | tee -a "$LOG"
+
+exit 0

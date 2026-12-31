@@ -1,0 +1,12 @@
+---
+- name: Test postbackup_script
+  ansible.builtin.assert:
+    that:
+      - postbackup_script.name is defined
+    quiet: true
+
+- name: Copy postbackup script
+  ansible.builtin.copy:
+    dest: "{{ restic_etc_post_backup_scripts_dir }}/{{ postbackup_script.name }}"
+    content: "{{ postbackup_script.content }}"
+    mode: '0755'

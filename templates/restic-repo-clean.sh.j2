@@ -1,27 +1,55 @@
 #!/bin/bash
 
+set -uo pipefail
+
 #Define a timestamp function
 timestamp() {
 date "+%b %d %Y %T %Z"
 }
 
-RESTIC_WRAPPER={{ restic_etc_dir }}/restic-wrapper.sh
-LOG={{ restic_log }}
+RESTIC_WRAPPER="{{ restic_etc_dir }}/restic-wrapper.sh"
+LOG="{{ restic_log }}"
+
+log() {
+  printf '%s\n' "$*" | tee -a "$LOG"
+}
+
+run_logged() {
+  "$@" 2>&1 | tee -a "$LOG"
+  return "${PIPESTATUS[0]}"
+}
 
 # Add timestamp
-echo "$(timestamp): restic-repo-clean started" | tee -a $LOG
-echo "-------------------------------------------------------------------------------" | tee -a $LOG
+log "$(timestamp): restic-repo-clean started"
+log "-------------------------------------------------------------------------------"
 
 # Check repository for errors
-$RESTIC_WRAPPER check 2>&1 | tee -a $LOG
+run_logged "$RESTIC_WRAPPER" check
+script_rc=$?
+if [ "$script_rc" -ne 0 ]; then
+  log "$(timestamp): restic-repo-clean failed during check with exit code ${script_rc}"
+  exit "$script_rc"
+fi
 
 # Forget old snapshots
-$RESTIC_WRAPPER forget --keep-within {{ restic_forget_keep_within }} 2>&1 | tee -a $LOG
+run_logged "$RESTIC_WRAPPER" forget --keep-within "{{ restic_forget_keep_within }}"
+script_rc=$?
+if [ "$script_rc" -ne 0 ]; then
+  log "$(timestamp): restic-repo-clean failed during forget with exit code ${script_rc}"
+  exit "$script_rc"
+fi
 
 # Prune
-$RESTIC_WRAPPER prune 2>&1 | tee -a $LOG
+run_logged "$RESTIC_WRAPPER" prune
+script_rc=$?
+if [ "$script_rc" -ne 0 ]; then
+  log "$(timestamp): restic-repo-clean failed during prune with exit code ${script_rc}"
+  exit "$script_rc"
+fi
 
 # Add timestamp
-echo "-------------------------------------------------------------------------------" | tee -a $LOG
-echo "$(timestamp): restic-repo-clean finished" | tee -a $LOG
-printf "\n" | tee -a $LOG
+log "-------------------------------------------------------------------------------"
+log "$(timestamp): restic-repo-clean finished"
+printf "\n" | tee -a "$LOG"
+
+exit 0

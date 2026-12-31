@@ -13,6 +13,8 @@ restic_etc_dir: /etc/restic
 restic_ca_dir: "{{ restic_etc_dir }}/ssl"
 # restic pre-backup scripts dir
 restic_etc_scripts_dir: "{{ restic_etc_dir }}/scripts"
+# restic post-backup scripts dir
+restic_etc_post_backup_scripts_dir: "{{ restic_etc_scripts_dir }}/post-backup"
 
 # restic service env file
 restic_service_envfile: "{{ restic_etc_dir }}/restic.conf"
@@ -68,14 +70,32 @@ restic_pre_backup_script: []
 #       #!/bin/bash
 #       echo "This is a script executed before making the backup"
 
+# restic post-backup scripts. These run after all backup commands, including
+# after a failed backup. The backup outcome is exposed as:
+#   RESTIC_BACKUP_STATUS=success|failure
+#   RESTIC_BACKUP_EXIT_CODE=<exit code of the backup script>
+restic_enable_post_backup_scripts: false
+restic_post_backup_script: []
+#  - name: cleanup.sh
+#    content: |
+#       #!/bin/bash
+#       if [ "${RESTIC_BACKUP_STATUS:-failure}" = "success" ]; then
+#         echo "cleanup after successful backup"
+#       fi
+
 
 # Restic command additional flags
 restic_flags: ""
 
-# Whether to install or not the restic cleaning service (restic check, forget and prune)
-restic_clean_service: true
+# Whether to install the restic cleaning service (restic check, forget and prune).
+# Enable this on exactly one host per repository.
+restic_clean_service: false
 # Data retention  (restic forget --keep-within <keep_within>)
 restic_forget_keep_within: 30d
+
+# Additional systemd unit dependencies/ordering for the backup service
+restic_backup_service_after: []
+restic_backup_service_wants: []
 
 # Backup timer configuration
 restic_backup_systemd_timer_on_calender: '*-*-* 03:00:00'

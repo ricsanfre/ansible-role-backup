@@ -40,9 +40,14 @@ jobs:
   lint:
     name: Lint
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ricsanfre.backup
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          path: ricsanfre.backup
 
       - name: Set up Python
         uses: actions/setup-python@v6
@@ -64,6 +69,9 @@ jobs:
   molecule:
     name: Molecule (${{ matrix.scenario }} / ${{ matrix.distro.os }}-${{ matrix.distro.release }})
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ricsanfre.backup
     strategy:
       matrix:
         scenario:
@@ -79,6 +87,8 @@ jobs:
     steps:
       - name: Check out the codebase.
         uses: actions/checkout@v6
+        with:
+          path: ricsanfre.backup
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7

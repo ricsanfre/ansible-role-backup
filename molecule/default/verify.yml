@@ -1,0 +1,249 @@
+---
+
+- name: Verify | Backup lifecycle hooks and cleanup behaviour
+  hosts: instance
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Check repository configuration permissions
+      ansible.builtin.stat:
+        path: /etc/restic/restic.conf
+      register: restic_conf
+
+    - name: Assert repository configuration is not world-readable
+      ansible.builtin.assert:
+        that:
+          - restic_conf.stat.mode == '0600'
+
+    - name: Check generated shell scripts for syntax errors
+      ansible.builtin.command:
+        cmd: "bash -n {{ item }}"
+      loop:
+        - /etc/restic/restic-backup.sh
+        - /etc/restic/restic-repo-clean.sh
+        - /etc/restic/restic-repo-init.sh
+        - /etc/restic/restic-wrapper.sh
+      changed_when: false
+
+    - name: Assert backup service is ordered after network-online.target
+      ansible.builtin.command:
+        cmd: grep -qx 'After=network-online.target' /etc/systemd/system/restic-backup.service
+      changed_when: false
+
+    - name: Run backup service with successful hooks
+      ansible.builtin.systemd:
+        name: restic-backup.service
+        state: started
+
+    - name: Read post-backup hook result
+      ansible.builtin.slurp:
+        src: /tmp/post-backup-result
+      register: post_result
+
+    - name: Assert post-backup hook received success
+      ansible.builtin.assert:
+        that:
+          - (post_result.content | b64decode | trim) == 'success 0'
+
+    - name: Read pre-backup marker
+      ansible.builtin.slurp:
+        src: /tmp/pre-backup-runs
+      register: pre_result
+
+    - name: Assert pre-backup hook ran
+      ansible.builtin.assert:
+        that:
+          - (pre_result.content | b64decode).find('pre-backup executed') != -1
+
+    - name: Read snapshots after successful backup
+      ansible.builtin.command:
+        cmd: /etc/restic/restic-wrapper.sh snapshots --json
+      register: snapshots_success
+      changed_when: false
+
+    - name: Assert both backup paths produced snapshots
+      ansible.builtin.assert:
+        that:
+          - (snapshots_success.stdout | from_json) | length == 2
+          - "['/var/lib/backup-test'] in ((snapshots_success.stdout | from_json) | map(attribute='paths') | list)"
+          - "['/var/lib/backup-test/space dir'] in ((snapshots_success.stdout | from_json) | map(attribute='paths') | list)"
+
+    - name: Select snapshot for first backup path
+      ansible.builtin.set_fact:
+        test_snapshot_id: >-
+          {{
+            (snapshots_success.stdout | from_json)
+            | selectattr('paths', 'equalto', ['/var/lib/backup-test'])
+            | map(attribute='id')
+            | first
+          }}
+
+    - name: Restore test snapshot to a temporary directory
+      ansible.builtin.command:
+        cmd: /etc/restic/restic-wrapper.sh restore {{ test_snapshot_id }} --target /tmp/restore-test
+      changed_when: false
+
+    - name: Check restored files and applied exclude
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: restored_files
+      loop:
+        - /tmp/restore-test/var/lib/backup-test/included.txt
+        - /tmp/restore-test/var/lib/backup-test/ignored.excluded
+
+    - name: Assert included file was restored and excluded file was omitted
+      ansible.builtin.assert:
+        that:
+          - restored_files.results[0].stat.exists
+          - not restored_files.results[1].stat.exists
+
+    - name: Test post-backup hook failure propagation
+      block:
+        - name: Create marker to force a post-backup hook failure
+          ansible.builtin.file:
+            path: /tmp/post-backup-fail
+            state: touch
+            mode: '0644'
+
+        - name: Run backup service with a failing post-backup hook
+          ansible.builtin.command:
+            cmd: systemctl start restic-backup.service
+          register: posthook_failed_backup
+          changed_when: false
+          failed_when: false
+
+        - name: Assert failed post-backup hook fails the backup service
+          ansible.builtin.assert:
+            that:
+              - posthook_failed_backup.rc != 0
+
+        - name: Read post-backup hook result after its own failure
+          ansible.builtin.slurp:
+            src: /tmp/post-backup-result
+          register: post_result_post_failure
+
+        - name: Assert post-backup hook was called after a successful backup
+          ansible.builtin.assert:
+            that:
+              - (post_result_post_failure.content | b64decode | trim) == 'success 0'
+      always:
+        - name: Remove post-backup failure marker
+          ansible.builtin.file:
+            path: /tmp/post-backup-fail
+            state: absent
+
+    - name: Read snapshots before pre-backup failure test
+      ansible.builtin.command:
+        cmd: /etc/restic/restic-wrapper.sh snapshots --json
+      register: snapshots_before_prehook_failure
+      changed_when: false
+
+    - name: Create marker to force a pre-backup hook failure
+      ansible.builtin.file:
+        path: /tmp/pre-backup-fail
+        state: touch
+        mode: '0644'
+
+    - name: Run backup service with a failing pre-backup hook
+      ansible.builtin.command:
+        cmd: systemctl start restic-backup.service
+      register: failed_backup
+      changed_when: false
+      failed_when: false
+
+    - name: Assert failed pre-backup hook fails the backup service
+      ansible.builtin.assert:
+        that:
+          - failed_backup.rc != 0
+
+    - name: Read post-backup hook result after failure
+      ansible.builtin.slurp:
+        src: /tmp/post-backup-result
+      register: post_result_failure
+
+    - name: Assert post-backup hook received the pre-backup failure
+      ansible.builtin.assert:
+        that:
+          - (post_result_failure.content | b64decode | trim) == 'failure 42'
+
+    - name: Read snapshots after failed backup
+      ansible.builtin.command:
+        cmd: /etc/restic/restic-wrapper.sh snapshots --json
+      register: snapshots_failure
+      changed_when: false
+
+    - name: Assert failed pre-backup hook did not create snapshots
+      ansible.builtin.assert:
+        that:
+          - ((snapshots_failure.stdout | from_json) | length) == ((snapshots_before_prehook_failure.stdout | from_json) | length)
+
+    - name: Remove failure marker
+      ansible.builtin.file:
+        path: /tmp/pre-backup-fail
+        state: absent
+
+    - name: Test restic failure propagation
+      block:
+        - name: Temporarily make the repository unavailable
+          ansible.builtin.command:
+            cmd: mv /restic-repo /restic-repo.unavailable
+          changed_when: false
+
+        - name: Run backup service against unavailable repository
+          ansible.builtin.command:
+            cmd: systemctl start restic-backup.service
+          register: restic_failed_backup
+          changed_when: false
+          failed_when: false
+
+        - name: Assert restic failure fails the backup service
+          ansible.builtin.assert:
+            that:
+              - restic_failed_backup.rc != 0
+
+        - name: Read post-backup hook result after restic failure
+          ansible.builtin.slurp:
+            src: /tmp/post-backup-result
+          register: post_result_restic_failure
+
+        - name: Parse post-backup hook result after restic failure
+          ansible.builtin.set_fact:
+            restic_failure_status: "{{ (post_result_restic_failure.content | b64decode | trim).split()[0] }}"
+            restic_failure_code: "{{ (post_result_restic_failure.content | b64decode | trim).split()[1] | int }}"
+
+        - name: Assert post-backup hook received the restic failure
+          ansible.builtin.assert:
+            that:
+              - restic_failure_status == 'failure'
+              - restic_failure_code != 0
+
+        - name: Run clean script against unavailable repository
+          ansible.builtin.command:
+            cmd: /etc/restic/restic-repo-clean.sh
+          register: clean_failed
+          changed_when: false
+          failed_when: false
+
+        - name: Assert failed repository check fails the clean script
+          ansible.builtin.assert:
+            that:
+              - clean_failed.rc != 0
+      always:
+        - name: Restore repository path
+          ansible.builtin.command:
+            cmd: mv /restic-repo.unavailable /restic-repo
+          changed_when: false
+
+    - name: Check clean service units are absent when disabled
+      ansible.builtin.stat:
+        path: "/etc/systemd/system/{{ item }}"
+      register: clean_units
+      loop:
+        - restic-clean.service
+        - restic-clean.timer
+
+    - name: Assert clean service and timer are not installed
+      ansible.builtin.assert:
+        that:
+          - not clean_units.results[0].stat.exists
+          - not clean_units.results[1].stat.exists

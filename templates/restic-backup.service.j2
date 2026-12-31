@@ -1,5 +1,7 @@
 [Unit]
 Description=Restic backup
+Wants=network-online.target{% for unit in restic_backup_service_wants %} {{ unit }}{% endfor %}{{ '\n' }}
+After=network-online.target{% for unit in restic_backup_service_after %} {{ unit }}{% endfor %}{{ '\n' }}
 
 [Service]
 Type=oneshot
