@@ -11,8 +11,10 @@ restic_path: /usr/local/bin/restic
 restic_etc_dir: /etc/restic
 # restic CA dir (--caCert option)
 restic_ca_dir: "{{ restic_etc_dir }}/ssl"
-# restic pre-backup scripts dir
+# restic lifecycle scripts base dir
 restic_etc_scripts_dir: "{{ restic_etc_dir }}/scripts"
+# restic pre-backup scripts dir
+restic_etc_pre_backup_scripts_dir: "{{ restic_etc_scripts_dir }}/pre-backup"
 # restic post-backup scripts dir
 restic_etc_post_backup_scripts_dir: "{{ restic_etc_scripts_dir }}/post-backup"
 

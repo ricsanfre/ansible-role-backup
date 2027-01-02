@@ -10,6 +10,7 @@
   with_items:
     - "{{ restic_etc_dir }}"
     - "{{ restic_etc_scripts_dir }}"
+    - "{{ restic_etc_pre_backup_scripts_dir }}"
     - "{{ restic_etc_post_backup_scripts_dir }}"
     - "{{ restic_ca_dir }}"
 

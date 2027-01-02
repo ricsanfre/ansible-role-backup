@@ -7,6 +7,6 @@
 
 - name: Copy prebackup script
   ansible.builtin.copy:
-    dest: "{{ restic_etc_scripts_dir }}/{{ prebackup_script.name }}"
+    dest: "{{ restic_etc_pre_backup_scripts_dir }}/{{ prebackup_script.name }}"
     content: "{{ prebackup_script.content }}"
     mode: '0755'

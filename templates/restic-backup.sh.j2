@@ -9,7 +9,7 @@ date "+%b %d %Y %T %Z"
 
 RESTIC_WRAPPER="{{ restic_etc_dir }}/restic-wrapper.sh"
 LOG="{{ restic_log }}"
-RESTIC_PREBACKUP_SCRIPTS_DIR="{{ restic_etc_scripts_dir }}"
+RESTIC_PREBACKUP_SCRIPTS_DIR="{{ restic_etc_pre_backup_scripts_dir }}"
 RESTIC_POSTBACKUP_SCRIPTS_DIR="{{ restic_etc_post_backup_scripts_dir }}"
 
 log() {
