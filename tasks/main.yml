@@ -30,3 +30,7 @@
 - name: Install restic systemd clean service
   ansible.builtin.include_tasks: install_restic_clean_service.yml
   when: restic_clean_service | bool
+
+- name: Remove restic clean service when disabled
+  ansible.builtin.include_tasks: remove_restic_clean_service.yml
+  when: not (restic_clean_service | bool)

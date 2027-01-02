@@ -68,7 +68,7 @@ jobs:
       matrix:
         scenario:
           - default
-          - gdrive
+          - rclone
           - rustfs
         distro:
           - os: ubuntu

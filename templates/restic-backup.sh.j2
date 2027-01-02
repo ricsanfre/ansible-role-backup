@@ -1,42 +1,98 @@
 #!/bin/bash
 
+set -uo pipefail
+
 #Define a timestamp function
 timestamp() {
 date "+%b %d %Y %T %Z"
 }
 
-RESTIC_WRAPPER={{ restic_etc_dir }}/restic-wrapper.sh
-LOG={{ restic_log }}
-RESTIC_PREBACKUP_SCRIPTS_DIR={{ restic_etc_dir }}/scripts
+RESTIC_WRAPPER="{{ restic_etc_dir }}/restic-wrapper.sh"
+LOG="{{ restic_log }}"
+RESTIC_PREBACKUP_SCRIPTS_DIR="{{ restic_etc_pre_backup_scripts_dir }}"
+RESTIC_POSTBACKUP_SCRIPTS_DIR="{{ restic_etc_post_backup_scripts_dir }}"
 
-{% if restic_enable_pre_backup_scripts %}
-# Add timestamp
-echo "$(timestamp): pre-backup scripts execution started" | tee -a $LOG
-echo "-------------------------------------------------------------------------------" | tee -a $LOG
+log() {
+  printf '%s\n' "$*" | tee -a "$LOG"
+}
 
-{% for script in restic_pre_backup_script %}
-{% if script.name is defined %}
-echo "$(timestamp): Script {{ script.name }} execution started" | tee -a $LOG
-${RESTIC_PREBACKUP_SCRIPTS_DIR}/{{ script.name }} 2>&1 | tee -a $LOG
+run_logged() {
+  "$@" 2>&1 | tee -a "$LOG"
+  return "${PIPESTATUS[0]}"
+}
+
+run_post_backup_scripts() {
+  local rc=$?
+  local status="failure"
+  local post_rc=0
+  local script_rc
+
+  trap - EXIT
+
+  if [ "$rc" -eq 0 ]; then
+    status="success"
+  fi
+
+{% if restic_enable_post_backup_scripts | bool and restic_post_backup_script | length > 0 %}
+  log "$(timestamp): post-backup scripts execution started (status=${status}, exit_code=${rc})"
+  log "-------------------------------------------------------------------------------"
+{% for script in restic_post_backup_script if script.name is defined %}
+  log "$(timestamp): Script {{ script.name }} execution started"
+  run_logged env "RESTIC_BACKUP_STATUS=${status}" "RESTIC_BACKUP_EXIT_CODE=${rc}" \
+    "${RESTIC_POSTBACKUP_SCRIPTS_DIR}/{{ script.name }}"
+  script_rc=$?
+  if [ "$script_rc" -ne 0 ]; then
+    log "$(timestamp): Script {{ script.name }} failed with exit code ${script_rc}"
+    post_rc=$script_rc
+  fi
+{% endfor %}
+  log "-------------------------------------------------------------------------------"
 {% endif %}
+
+  if [ "$rc" -eq 0 ] && [ "$post_rc" -ne 0 ]; then
+    rc=$post_rc
+  fi
+
+  exit "$rc"
+}
+
+trap run_post_backup_scripts EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+{% if restic_enable_pre_backup_scripts | bool and restic_pre_backup_script | length > 0 %}
+# Add timestamp
+log "$(timestamp): pre-backup scripts execution started"
+log "-------------------------------------------------------------------------------"
+
+{% for script in restic_pre_backup_script if script.name is defined %}
+log "$(timestamp): Script {{ script.name }} execution started"
+run_logged "${RESTIC_PREBACKUP_SCRIPTS_DIR}/{{ script.name }}"
+script_rc=$?
+if [ "$script_rc" -ne 0 ]; then
+  log "$(timestamp): Script {{ script.name }} failed with exit code ${script_rc}"
+  exit "$script_rc"
+fi
 {% endfor %}
 {% endif %}
 # Add timestamp
-echo "$(timestamp): restic-backup started" | tee -a $LOG
-echo "-------------------------------------------------------------------------------" | tee -a $LOG
+log "$(timestamp): restic-backup started"
+log "-------------------------------------------------------------------------------"
 
 # Run Backups
 {% for dir in restic_backups_dirs %}
-echo "$(timestamp):  Dir {{ dir.path }} backup started" | tee -a $LOG
-$RESTIC_WRAPPER backup {{ dir.path }} \
-{% if dir.exclude is defined %}
-{% for exclude in dir.exclude %}
---exclude {{ exclude.pattern }} \
-{% endfor %}
-{% endif %}
-2>&1 | tee -a $LOG
+log "$(timestamp):  Dir {{ dir.path }} backup started"
+run_logged "$RESTIC_WRAPPER" backup "{{ dir.path }}"{% for exclude in dir.exclude | default([]) %} --exclude "{{ exclude.pattern }}"{% endfor %}{{ '\n' }}
+script_rc=$?
+if [ "$script_rc" -ne 0 ]; then
+  log "$(timestamp):  Dir {{ dir.path }} backup failed with exit code ${script_rc}"
+  exit "$script_rc"
+fi
 {% endfor %}
 # Add timestamp
-echo "-------------------------------------------------------------------------------" | tee -a $LOG
-echo "$(timestamp): restic.sh finished" | tee -a $LOG
-printf "\n" | tee -a $LOG
+log "-------------------------------------------------------------------------------"
+log "$(timestamp): restic.sh finished"
+printf "\n" | tee -a "$LOG"
+
+exit 0

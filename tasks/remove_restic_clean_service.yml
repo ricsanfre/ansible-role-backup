@@ -1,0 +1,36 @@
+---
+- name: Check restic clean unit files
+  ansible.builtin.stat:
+    path: "/etc/systemd/system/{{ item }}"
+  loop:
+    - restic-clean.timer
+    - restic-clean.service
+  register: restic_clean_unit_files
+
+- name: Stop and disable restic clean timer
+  ansible.builtin.systemd:
+    name: restic-clean.timer
+    enabled: false
+    state: stopped
+  when: restic_clean_unit_files.results[0].stat.exists
+
+- name: Stop restic clean service
+  ansible.builtin.systemd:
+    name: restic-clean.service
+    state: stopped
+  when: restic_clean_unit_files.results[1].stat.exists
+
+- name: Remove restic clean unit files
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item }}"
+    state: absent
+  loop:
+    - restic-clean.timer
+    - restic-clean.service
+  notify: Systemd reload
+
+- name: Remove restic clean timer enable link
+  ansible.builtin.file:
+    path: /etc/systemd/system/timers.target.wants/restic-clean.timer
+    state: absent
+  notify: Systemd reload

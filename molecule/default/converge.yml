@@ -9,20 +9,74 @@
     restic_group: root
   pre_tasks:
     - name: Create the repo directory
-      file:
+      ansible.builtin.file:
         path: "/restic-repo"
         state: directory
         owner: "{{ restic_user }}"
         group: "{{ restic_group }}"
         mode: '0750'
+
+    - name: Create test backup directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+      loop:
+        - /var/lib/backup-test
+        - /var/lib/backup-test/space dir
+
+    - name: Create test backup files
+      ansible.builtin.copy:
+        dest: "{{ item.dest }}"
+        content: "{{ item.content }}"
+        mode: '0644'
+      loop:
+        - dest: /var/lib/backup-test/included.txt
+          content: "included\n"
+        - dest: /var/lib/backup-test/ignored.excluded
+          content: "excluded\n"
+        - dest: "/var/lib/backup-test/space dir/file.txt"
+          content: "space path\n"
+
+    - name: Remove previous test markers
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /tmp/pre-backup-runs
+        - /tmp/pre-backup-fail
+        - /tmp/post-backup-fail
+        - /tmp/post-backup-result
   roles:
     - role: ricsanfre.backup
       restic_repository: "/restic-repo"
       restic_password: supers1cret0
-      gclone_install: false
+      restic_log: /var/log/restic-test.log
+      restic_backups_dirs:
+        - path: /var/lib/backup-test
+          exclude:
+            - pattern: '*.excluded'
+        - path: "/var/lib/backup-test/space dir"
+      restic_clean_service: false
       restic_enable_pre_backup_scripts: true
       restic_pre_backup_script:
-        - name: myprebackup.sh
+        - name: prebackup.sh
           content: |
-              #!/bin/bash
-              echo "This is a script executed before making the backup"
+            #!/bin/bash
+            if [ -f /tmp/pre-backup-fail ]; then
+              echo "forced pre-backup failure"
+              exit 42
+            fi
+            echo "pre-backup executed" >> /tmp/pre-backup-runs
+      restic_enable_post_backup_scripts: true
+      restic_post_backup_script:
+        - name: postbackup.sh
+          content: |
+            #!/bin/bash
+            printf '%s %s\n' \
+              "${RESTIC_BACKUP_STATUS:-unset}" \
+              "${RESTIC_BACKUP_EXIT_CODE:-unset}" \
+              > /tmp/post-backup-result
+            if [ -f /tmp/post-backup-fail ]; then
+              exit 7
+            fi

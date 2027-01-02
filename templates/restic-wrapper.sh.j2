@@ -1,14 +1,21 @@
 #!/bin/bash
 
+set -uo pipefail
+
 #restic-wrapper script
 
 #Define load environment variables file function
 envup() {
   local file=$1
 
-  if [ -f $file ]; then
+  if [ -f "$file" ]; then
     set -a
-    source $file
+    # shellcheck source=/dev/null
+    if ! source "$file"; then
+      set +a
+      echo "Failed to load $file" 1>&2
+      return 1
+    fi
     set +a
   else
     echo "No $file file found" 1>&2
@@ -16,11 +23,13 @@ envup() {
   fi
 }
 
-RESTIC={{ restic_path }}
+RESTIC="{{ restic_path }}"
 RESTIC_FLAGS="{{ restic_flags }}"
 
 # Load restic repository config file
-envup {{ restic_service_envfile }}
+envup "{{ restic_service_envfile }}" || exit 1
 
 # Execute restic command
-$RESTIC $RESTIC_FLAGS $@
+# RESTIC_FLAGS can contain multiple flags and is intentionally word-split.
+# shellcheck disable=SC2086
+exec "$RESTIC" $RESTIC_FLAGS "$@"

@@ -10,6 +10,8 @@
   with_items:
     - "{{ restic_etc_dir }}"
     - "{{ restic_etc_scripts_dir }}"
+    - "{{ restic_etc_pre_backup_scripts_dir }}"
+    - "{{ restic_etc_post_backup_scripts_dir }}"
     - "{{ restic_ca_dir }}"
 
 - name: Copy custom CA cert
@@ -33,7 +35,7 @@
     dest: "{{ item.dest }}"
     owner: "{{ restic_user }}"
     group: "{{ restic_group }}"
-    mode: '0644'
+    mode: '0600'
   with_items:
     - template: restic.env.j2
       dest: "{{ restic_service_envfile }}"
@@ -63,6 +65,15 @@
     loop_var: prebackup_script
   when:
     - restic_pre_backup_script is defined
+
+- name: Copy Post-backup scripts
+  ansible.builtin.include_tasks:
+    file: copy_post_backup_script.yml
+  loop: "{{ restic_post_backup_script }}"
+  loop_control:
+    loop_var: postbackup_script
+  when:
+    - restic_post_backup_script is defined
 
 - name: Check if restic repo already exists
   ansible.builtin.command:

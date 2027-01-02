@@ -27,7 +27,7 @@ Available variables are listed below along with default values (see `defaults\ma
   # force restic install even when it is already installed
   restic_force_install: false
   # restic version
-  restic_version: 0.12.1
+  restic_version: 0.20.0
   ```
 - Restic installation details
 
@@ -66,6 +66,8 @@ Available variables are listed below along with default values (see `defaults\ma
       value: "supers1cret0"
   ```
   and access credentials (`restic_aws_access_key_id` and `restic_aws_secret_access_key`)
+
+  The generated repository configuration file contains the restic password and backend credentials and is created with mode `0600`.
 
 - Rclone installation and configuration
 
@@ -111,14 +113,14 @@ Available variables are listed below along with default values (see `defaults\ma
       restic_ca_cert: "{{ lookup('file','certificates/CA.pem') }}"
   ```
 
-- Pre-backup scripts
+- Backup lifecycle scripts
 
-  In the scheduled backup, scripts can be executed just before restic backup commands. This is useful to schedule manual task like generating the backup files of database (i.e.: mysqldump command).
+  In the scheduled backup, scripts can be executed before and after the restic backup commands.
 
-  `restic_enable_pre_backup_scripts` enable the execution of those scripts
-  `restic_pre_backup_script` contains the list of scripts (name + content) to be executed
-  
-  This is an example of script to be executed before applying restic backup commands
+  Pre-backup scripts are useful for tasks that must prepare or quiesce data before restic reads it, such as generating a database dump. A nonzero exit status from a pre-backup script aborts the restic backup and marks the systemd service as failed.
+
+  `restic_enable_pre_backup_scripts` enables execution of the pre-backup scripts and `restic_pre_backup_script` contains the list of scripts (`name` and `content`) to execute.
+
   ```yml
   restic_enable_pre_backup_scripts: false
   restic_pre_backup_script:
@@ -126,6 +128,26 @@ Available variables are listed below along with default values (see `defaults\ma
       content: |
         #!/bin/bash
         echo "This is a script executed before making the backup"
+  ```
+
+  Post-backup scripts always run after the backup commands, including when a pre-backup script or a restic command failed. They can be used for cleanup that must only happen after a successful upload.
+
+  The backup result is exported to post-backup scripts as:
+
+  - `RESTIC_BACKUP_STATUS`: `success` or `failure`
+  - `RESTIC_BACKUP_EXIT_CODE`: exit code of the backup script
+
+  `restic_enable_post_backup_scripts` enables execution of the post-backup scripts and `restic_post_backup_script` contains their definitions.
+
+  ```yml
+  restic_enable_post_backup_scripts: false
+  restic_post_backup_script:
+    - name: cleanup.sh
+      content: |
+        #!/bin/bash
+        if [ "${RESTIC_BACKUP_STATUS:-failure}" = "success" ]; then
+          rm -rf /var/backups/example-staging
+        fi
   ```
 - Directories list to be backed up
 
@@ -168,11 +190,12 @@ Cleaning systemd service will execute a script containing the following restic c
 - `restic forget --keep-within <data_retention_days>`
 - `restic prune`
 
-`restic_clean_service` indicates whether to install or not the restic cleaning service and `restic_forget_keep_within` retention data polocy (`--keep-within` forget parameter)
+`restic_clean_service` controls whether the restic cleaning service is installed. It defaults to `false` and must be enabled on exactly one host for each repository. When it is changed back to `false`, the role stops, disables and removes any previously installed clean service and timer.
+
+`restic_forget_keep_within` is the retention period passed to `restic forget --keep-within`.
 
 ```yml
-restic_clean_service: true
-et as post backup task (restic forget --keep-within <keep_within>)
+restic_clean_service: false
 restic_forget_keep_within: 30d
 ```
 
@@ -181,7 +204,16 @@ restic_forget_keep_within: 30d
 Two systemd services of type `oneshot` will be created that will be triggered periodically with its corresponding systemd timers.
 
 For executing backup process: `restic-backup.service` and `restic-backup.timer` are created.
-For executing cleaning process: `restic-clean.service` and `restic-clean.timer` are created
+For executing cleaning process: `restic-clean.service` and `restic-clean.timer` are created when `restic_clean_service` is `true`.
+
+Both services are ordered after `network-online.target`. Additional dependencies can be configured for the backup service, for example when a pre-backup script needs Docker:
+
+```yml
+restic_backup_service_after:
+  - docker.service
+restic_backup_service_wants:
+  - docker.service
+```
 
 The timers are configurable as follows:
 
@@ -400,8 +432,10 @@ uv run yamllint .
 
 # Molecule (Docker must be available and running)
 uv run molecule test -s default
-uv run molecule test -s gdrive
+uv run molecule test -s rclone
 uv run molecule test -s rustfs
+# The gdrive scenario requires real Google service account credentials
+uv run molecule test -s gdrive
 ```
 
 You can also use `Makefile` shortcuts:

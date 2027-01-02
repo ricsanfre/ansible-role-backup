@@ -1,0 +1,26 @@
+---
+
+- name: Converge | Configure backup with rclone backend
+  hosts: instance
+  become: true
+  gather_facts: true
+  vars:
+    restic_user: root
+    restic_group: root
+  pre_tasks:
+    - name: Create the repository directory
+      ansible.builtin.file:
+        path: /restic-repo
+        state: directory
+        owner: "{{ restic_user }}"
+        group: "{{ restic_group }}"
+        mode: '0750'
+  roles:
+    - role: ricsanfre.backup
+      restic_repository: "rclone:local:/restic-repo"
+      restic_password: supers1cret0
+      rclone_install: true
+      rclone_configure: true
+      rclone_config_file: |
+        [local]
+        type = local
