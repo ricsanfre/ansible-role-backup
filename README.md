@@ -432,8 +432,10 @@ uv run yamllint .
 
 # Molecule (Docker must be available and running)
 uv run molecule test -s default
-uv run molecule test -s gdrive
+uv run molecule test -s rclone
 uv run molecule test -s rustfs
+# The gdrive scenario requires real Google service account credentials
+uv run molecule test -s gdrive
 ```
 
 You can also use `Makefile` shortcuts:
