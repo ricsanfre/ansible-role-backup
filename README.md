@@ -27,7 +27,7 @@ Available variables are listed below along with default values (see `defaults\ma
   # force restic install even when it is already installed
   restic_force_install: false
   # restic version
-  restic_version: 0.12.1
+  restic_version: 0.20.0
   ```
 - Restic installation details
 
